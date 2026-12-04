@@ -305,7 +305,7 @@ html.battle-active,html.battle-active body{
 <section id="battle" hidden>
 <header class="hud">
 <div class="prompt"><span class="label">TARGET SENTENCE</span><div id="english" class="english"></div><p id="translation" class="translation"></p></div>
-<div class="stats"><div><div class="hp-top"><span id="stageBossLabel">BOSS HP</span><span id="hpText"></span></div><div class="meter" role="meter" aria-label="ボスの残りHP" id="meter"><span id="hp"></span></div></div><div class="clock"><span class="label">TIME</span><output id="time">00:00.0</output></div></div>
+<div class="stats"><div><div class="hp-top"><span id="stageBossLabel">BOSS HP</span><span id="hpText" hidden></span></div><div class="meter" role="meter" aria-label="ボスの残りHP" id="meter"><span id="hp"></span></div></div><div class="clock"><span class="label">TIME</span><output id="time">00:00.0</output></div></div>
 </header>
 <div class="stage">
 <canvas id="arena" width="400" height="470" aria-hidden="true"></canvas>
@@ -1306,7 +1306,7 @@ const modes = {
   B2:{name:'Ultra Hard',lastBoss:10}
 };
 const firstBossHp={A1:1000,A2:1500,B1:2000,B2:2500};
-const ultraBossHp=[0,2500,5300,5600,5900,6200,6500,6900,7400,8000,9500];
+const ultraBossHp=[0,2500,5300,5600,5900,6200,6500,6900,6900,6900,8000];
 function bossHp(boss,level){
   if(boss===1)return firstBossHp[level];
   return level==='B2'?ultraBossHp[boss]:bosses[boss].hp;
@@ -1474,8 +1474,13 @@ function bossFrames(boss){
 
 function defeatedFrame(boss){
   const sheet=art.bossDefeated;
-  // The beetle and plant have unequal spacing in the first row.
-  const edges=[[0,362,720,1062,1448].map(x=>Math.round(x*sheet.naturalWidth/1448))];
+  // Each row has different spacing; split only in the transparent gaps.
+  // Coordinates refer to the 800px-wide atlas and scale with the source image.
+  const edges=[
+    [0,208,397,584,800],
+    [0,199,400,592,800],
+    [0,201,400,600,800]
+  ].map(row=>row.map(x=>Math.round(x*sheet.naturalWidth/800)));
   return sprites.defeated[boss]??=removeTinyAlphaSpecks(spriteFrame(sheet,4,3,boss-1,edges));
 }
 
@@ -1637,25 +1642,27 @@ function inputLocked(now){
 const heartWindow=5000;
 const heartSpots=[{x:78,y:331},{x:200,y:326},{x:322,y:308}];
 function createHeartSupport({boss,hero,level,start}){
-  if(level==='A1'||boss%2!==0)return null;
+  if(level==='A1'||(boss%2!==0&&boss!==9))return null;
   const companions=Object.keys(heroNames).filter(id=>id!==hero);
   if(Math.random()<.5)companions.reverse();
-  return {companions,remaining:boss===10?2:1,at:start+8000,active:null,healedUntil:0};
+  return {companions,remaining:boss===10?2:1,thresholds:boss===10?[.5,.25]:[.5],lowestHpRatio:1,at:start,active:null,healedUntil:0};
 }
 function updateHeartSupport(now){
   const support=game.heartSupport;
   if(!support||game.hp===0)return;
+  support.lowestHpRatio=Math.min(support.lowestHpRatio,game.hp/game.maxHp);
   if(support.active){
     if(now<support.active.until||support.active.attackGrace)return;
     support.active=null;
     if(game.movement?.kind==='heart')cancelPickup();
   }
-  if(!support.remaining||now<support.at||game.phase==='attack'||game.down)return;
+  if(!support.remaining||support.lowestHpRatio>support.thresholds[0]||now<support.at||game.phase==='attack'||game.down)return;
   const distant=heartSpots.filter(({x,y})=>Math.hypot(game.position.x-x,game.position.y-y)>70);
   const spot=chooseRandom(distant.length?distant:heartSpots);
   support.active={...spot,id:support.companions.shift(),until:now+heartWindow};
   support.remaining--;
-  support.at=now+18000;
+  support.thresholds.shift();
+  support.at=now+8000;
 }
 function collectHeart(now){
   const support=game.heartSupport;
@@ -1902,7 +1909,7 @@ const bossSequences=[null,
   [['wideBeam',0]],
   [['sweep',0,-1],['wideBeam',1000]],
   [['sweepingBeam',0]],
-  [['coverBreak',0],['wideBeam',2400]]
+  [['coverBreak',0],['aimedBeam',2400]]
 ];
 const finalPatterns=[2,3,4,6,7,8,9];
 const attackSettings={
@@ -1913,6 +1920,7 @@ const attackSettings={
   coverBreak:{duration:1000,label:'遮蔽物を攻撃'},
   slowBarrage:{duration:2700,label:'低速連射'},
   wideBeam:{warning:600,beam:2000,label:'ワイドビーム'},
+  aimedBeam:{warning:600,beam:2000,width:24,label:'狙撃ビーム'},
   sweepingBeam:{warning:600,beam:1900,width:20,label:'掃射ビーム'}
 };
 const attackShake=4;
@@ -1946,7 +1954,10 @@ function startAttackStep(run,type,direction,now){
   run.at=now;
   game.flames=[];
   const target=aimPoint();
-  if(type==='sweep'){
+  if(type==='aimedBeam'){
+    run.aim={...target};
+    run.beamEnd=aimedBeamEnd(target);
+  }else if(type==='sweep'){
     for(let i=0;i<flameCount;i++){
       const fraction=i/(flameCount-1);
       fireBossShot({x:direction===1?35+330*fraction:365-330*fraction,y:target.y},now+i*flameInterval,flameFlightTime);
@@ -1966,6 +1977,12 @@ function startAttackStep(run,type,direction,now){
       x:52+i*58,y:225+i%2*57,seed:i*2.4,index:i
     }));
   }
+}
+function aimedBeamEnd(target){
+  const origin=bossAttackOrigin();
+  const dx=target.x-origin.x,dy=target.y-origin.y;
+  const scale=Math.max(1,(arenaHeight+20-origin.y)/Math.max(1,dy));
+  return {x:origin.x+dx*scale,y:origin.y+dy*scale};
 }
 function beamEnd(progress){
   return {x:-56+512*Math.max(0,Math.min(1,progress)),y:480};
@@ -2026,9 +2043,10 @@ function advanceBossSequence(now){
       game.beforeHide=null;
       game.hideInput=null;
     }
-  }else if(type==='wideBeam'||type==='sweepingBeam'){
+  }else if(type==='wideBeam'||type==='sweepingBeam'||type==='aimedBeam'){
     const progress=(t-config.warning)/config.beam;
-    if(progress>=0&&progress<1&&(type==='wideBeam'||beamHits(beamEnd(progress),config.width)))damageExposedHero(now);
+    const end=type==='aimedBeam'?run.beamEnd:beamEnd(progress);
+    if(progress>=0&&progress<1&&(type==='wideBeam'||beamHits(end,config.width)))damageExposedHero(now);
     done=progress>=1;
   }else if(type==='sweep'||type==='delayedShot'||type==='slowBarrage'){
     blockFlamesAtRock(now);
@@ -2143,13 +2161,19 @@ function drawAttackEffects(now){
     }
   }else if(type==='coverBreak'){
     drawEnemyBeam(coverOrigin,7+Math.min(14,t/60),color);
-  }else if(type==='wideBeam'||type==='sweepingBeam'){
+  }else if(type==='wideBeam'||type==='sweepingBeam'||type==='aimedBeam'){
     const progress=(t-config.warning)/config.beam;
     if(progress<0){
       ctx.fillStyle=color;ctx.globalAlpha=.4+t/config.warning*.5;
       ctx.beginPath();ctx.arc(origin.x,origin.y,8+t/40,0,Math.PI*2);ctx.fill();
-    }else if(progress<1&&type==='sweepingBeam'){
-      const end=beamEnd(progress);
+      if(type==='aimedBeam'){
+        ctx.globalAlpha=.65;ctx.strokeStyle=color;ctx.lineWidth=2;ctx.setLineDash([6,5]);
+        ctx.beginPath();ctx.moveTo(origin.x,origin.y);ctx.lineTo(run.beamEnd.x,run.beamEnd.y);ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();ctx.arc(run.aim.x,run.aim.y,15,0,Math.PI*2);ctx.stroke();
+      }
+    }else if(progress<1&&(type==='sweepingBeam'||type==='aimedBeam')){
+      const end=type==='aimedBeam'?run.beamEnd:beamEnd(progress);
       const contact=game.hidden&&!game.coverBroken?beamCoverContact(end,config.width):null;
       drawEnemyBeam(contact??end,config.width,color);
       if(contact)drawBeamSparks(contact,t,color);
