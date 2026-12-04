@@ -1645,24 +1645,23 @@ function createHeartSupport({boss,hero,level,start}){
   if(level==='A1'||(boss%2!==0&&boss!==9))return null;
   const companions=Object.keys(heroNames).filter(id=>id!==hero);
   if(Math.random()<.5)companions.reverse();
-  return {companions,remaining:boss===10?2:1,thresholds:boss===10?[.5,.25]:[.5],lowestHpRatio:1,at:start,active:null,healedUntil:0};
+  // Stage-local times: retries restart this schedule; ranking penalties do not affect it.
+  return {companions,remaining:boss===10?2:1,secondAt:start+90000,at:start+45000,active:null,healedUntil:0};
 }
 function updateHeartSupport(now){
   const support=game.heartSupport;
   if(!support||game.hp===0)return;
-  support.lowestHpRatio=Math.min(support.lowestHpRatio,game.hp/game.maxHp);
   if(support.active){
     if(now<support.active.until||support.active.attackGrace)return;
     support.active=null;
     if(game.movement?.kind==='heart')cancelPickup();
   }
-  if(!support.remaining||support.lowestHpRatio>support.thresholds[0]||now<support.at||game.phase==='attack'||game.down)return;
+  if(!support.remaining||now<support.at||game.phase==='attack'||game.down)return;
   const distant=heartSpots.filter(({x,y})=>Math.hypot(game.position.x-x,game.position.y-y)>70);
   const spot=chooseRandom(distant.length?distant:heartSpots);
   support.active={...spot,id:support.companions.shift(),until:now+heartWindow};
   support.remaining--;
-  support.thresholds.shift();
-  support.at=now+8000;
+  support.at=Math.max(support.secondAt,now+8000);
 }
 function collectHeart(now){
   const support=game.heartSupport;
