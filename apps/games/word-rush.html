@@ -1306,9 +1306,11 @@ const modes = {
   B2:{name:'Ultra Hard',lastBoss:10}
 };
 const firstBossHp={A1:1000,A2:1500,B1:2000,B2:2500};
-const ultraBossHp=[0,2500,5300,5600,5900,6200,6500,6900,6900,6900,8000];
+const hardBossHp=[0,2000,2300,2900,3400,4000,4400,4800];
+const ultraBossHp=[0,2500,2800,3100,3500,4500,4900,5400,5700,5500,6500];
 function bossHp(boss,level){
   if(boss===1)return firstBossHp[level];
+  if(level==='B1')return hardBossHp[boss];
   return level==='B2'?ultraBossHp[boss]:bosses[boss].hp;
 }
 let selectedMode='A1';
@@ -1596,7 +1598,8 @@ function phase(name,now) {
   if(name==='charge'){
     const [min,max]=game.boss<=3?[5000,8000]:game.boss<=6?[4500,6500]:[4000,6000];
     game.chargeFor=min+Math.random()*(max-min);
-    if(!game.attackPattern)game.attackPattern=game.boss===10?chooseRandom(finalPatterns):game.boss;
+    if(game.boss===10)game.attackPattern=finalPatterns[game.finalPatternIndex??0];
+    else if(!game.attackPattern)game.attackPattern=game.boss;
   }
   if(name==='attack'){
     game.attackHit=false;
@@ -1936,6 +1939,7 @@ function bossAttackOrigin(){
 
 
 function startBossSequence(now){
+  if(game.boss===10)game.finalPatternIndex=((game.finalPatternIndex??0)+1)%finalPatterns.length;
   game.attackRun={sequence:bossSequences[game.attackPattern],index:0,at:now+flameStart,started:false};
 }
 function aimPoint(){
@@ -2467,7 +2471,6 @@ function tick(now) {
       game.down=false;
       if(game.hp===0)startVictory(now);
       else {
-        if(game.boss===10)game.attackPattern=chooseRandom(finalPatterns);
         phase(game.resetAfterSweep?'charge':'recovery',now);
       }
     }
