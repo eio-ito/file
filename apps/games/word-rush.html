@@ -241,6 +241,11 @@ html.battle-active,html.battle-active body{
 .newsletter-card a{display:inline-block;padding:6px 0;color:var(--green);font-size:13px;font-weight:800;text-underline-offset:3px}
 .newsletter-card a:focus-visible{outline:2px solid var(--green);outline-offset:3px;border-radius:3px}
 .newsletter-card small{display:block;margin-top:2px;font-size:11px;line-height:1.6;color:var(--muted)}
+#battle.ultra-cleared .tiles,#battle.ultra-cleared .word,#battle.ultra-cleared .controls,#battle.ultra-cleared .hearts,#battle.ultra-cleared .phase,#battle.ultra-cleared .feedback{visibility:hidden}
+.ultra-congratulations{text-align:center;margin:0 0 14px;padding:18px 10px;background:linear-gradient(135deg,#fff0c7,#fff8e8 50%,#f9e3b0);border:1px solid #c5a36b;border-radius:14px;color:#28584a}
+.ultra-congratulations strong{display:block;font-size:clamp(17px,4.8vw,26px);line-height:1.3;letter-spacing:.015em;overflow-wrap:anywhere}
+.ultra-congratulations .congratulations-stars{display:block;margin-bottom:6px;color:#ae7a2b;font-size:23px}
+.ultra-congratulations p{margin:10px 0 3px;font-size:19px;font-weight:850}.ultra-congratulations small{color:#69583b;font-size:12px}
 </style>
 </head>
 <body>
@@ -322,6 +327,12 @@ html.battle-active,html.battle-active body{
 </section>
 <section id="review" class="review" hidden>
   <div id="reviewContent" class="review-content">
+  <div id="ultraCongratulations" class="ultra-congratulations" hidden>
+    <span class="congratulations-stars" aria-hidden="true">✦ ✧ ✦</span>
+    <strong lang="en">CONGRATULATIONS!</strong>
+    <p>仲間を救い出した！</p>
+    <small>Ultra Hard 全10ステージクリア</small>
+  </div>
   <div id="modeClear" class="mode-clear" hidden><strong lang="en">ALL CLEAR</strong><span id="clearTimeLabel"></span><output id="totalClearTime" aria-labelledby="clearTimeLabel"></output></div>
   <p id="rankCapacityNotice" role="status" hidden></p>
   <button id="rankPromptOpen" type="button" class="primary" hidden>ランキング登録</button>
@@ -1837,6 +1848,7 @@ function showReview(now,withWalk){
   ui.reviewBoss.setAttribute('aria-label','倒れた'+bosses[game.boss].name);
   ui.next.textContent=withWalk?'NEXT STAGE':'タイトルへ';
   ui.modeClear.hidden=withWalk;
+  byId('ultraCongratulations').hidden=withWalk||game.level!=='B2'||game.boss!==10;
   ui.clearTimeLabel.textContent=modes[game.level].name+' · 合計タイム';
   ui.totalClearTime.value=timeLabel(game.priorTime+game.finishedAt-game.start);
   ui.reviewList.replaceChildren();
@@ -2404,13 +2416,51 @@ function playClearFanfare(){
     tone.onended=()=>{tone.disconnect();volume.disconnect();};
   }
 }
+function victoryDuration(){
+  return game.level==='B2'&&game.boss===10?6500:cheerEnd;
+}
+function drawRescuedParty(elapsed){
+  const moving=!reduceMotion.matches;
+  const t=elapsed/1000;
+  ctx.save();
+  const glow=ctx.createRadialGradient(200,315,8,200,315,195);
+  glow.addColorStop(0,'#fff4ccaa');glow.addColorStop(1,'#fff4cc00');
+  ctx.fillStyle=glow;ctx.fillRect(0,180,400,250);
+  // Firework bursts behind the reunited party.
+  for(let n=0;n<3;n++){
+    const age=moving?(t*.55+n*.33)%1:.6;
+    const x=[67,200,333][n],y=[224,198,230][n];
+    ctx.globalAlpha=(1-age)*.85;ctx.strokeStyle=['#ffe2a0','#ffd1db','#d9f4e3'][n];ctx.lineWidth=2;
+    for(let k=0;k<12;k++){
+      const a=k*Math.PI/6;
+      ctx.beginPath();ctx.moveTo(x+Math.cos(a)*age*37,y+Math.sin(a)*age*37);
+      ctx.lineTo(x+Math.cos(a)*(age*37+9),y+Math.sin(a)*(age*37+9));ctx.stroke();
+    }
+  }
+  ctx.globalAlpha=1;
+  const friends=Object.keys(heroNames).filter(id=>id!==game.hero);
+  const party=[friends[0],game.hero,friends[1]];
+  party.forEach((id,index)=>{
+    const x=[85,200,315][index];
+    const height=id==='D'?(index===1?68:58):(index===1?100:86);
+    const jump=moving?Math.max(0,Math.sin(elapsed/170+index*.9))*14:0;
+    ctx.fillStyle='#1e192833';ctx.beginPath();ctx.ellipse(x,366,height*.22,4,0,0,Math.PI*2);ctx.fill();
+    drawAt(ctx,sprites[id].win,x,366-jump,height);
+  });
+  ctx.fillStyle='#fff6e8ee';ctx.strokeStyle='#cda96c';ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.roundRect(67,390,266,44,12);ctx.fill();ctx.stroke();
+  ctx.fillStyle='#28594c';ctx.font='800 20px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.fillText('みんなで帰ろう！',200,412);
+  ctx.restore();
+}
 function drawClearPetals(elapsed){
   if(elapsed<260||reduceMotion.matches)return;
   const seconds=(elapsed-260)/1000;
   ctx.save();
   for(const petal of game.clearPetals){
-    const t=seconds-petal.delay;
+    let t=seconds-petal.delay;
     if(t<0)continue;
+    if(game.level==='B2'&&game.boss===10)t%=2.8;
     const y=-8+t*petal.speed+t*t*20;
     if(y>460)continue;
     const x=petal.x+Math.sin(t*3+petal.x)*22+t*petal.drift;
@@ -2433,7 +2483,7 @@ function startVictory(now){
   if(final)trackGameEvent('game_complete',{
     mode:game.level,hero:game.hero,time_ms:Math.round(game.priorTime+elapsedMs)
   });
-  game.clearPetals=Array.from({length:final?65:37},(_,index)=>({
+  game.clearPetals=Array.from({length:final&&game.level==='B2'?150:final?65:37},(_,index)=>({
     x:Math.random()*400, delay:Math.random()*.86,
     speed:105+Math.random()*160, drift:Math.random()*55-27,
     spin:2+Math.random()*5, size:2+Math.random()*3.2,
@@ -2451,7 +2501,7 @@ function startVictory(now){
 }
 function tick(now) {
   const withWalk=hasNextBoss();
-  if(game.mode==='victory' && now-game.victoryAt>=(withWalk?reviewStart:cheerEnd)){
+  if(game.mode==='victory' && now-game.victoryAt>=(withWalk?reviewStart:victoryDuration())){
     showReview(now,withWalk);
     return;
   }
@@ -2741,7 +2791,9 @@ function drawBattle(now,state){
   if(game.hero==='C' && !game.hidden && !game.down && (game.movement||game.volley)){
     ctx.translate(p.x,p.y);ctx.rotate(game.volley?-.14:Math.sin(now/75)*.10);ctx.translate(-p.x,-p.y);
   }
-  if(victoryTime>=fallDuration){
+  if(victoryTime>=fallDuration&&game.level==='B2'&&game.boss===10){
+    drawRescuedParty(victoryTime-fallDuration);
+  }else if(victoryTime>=fallDuration){
     const jump=Math.max(0,Math.sin((victoryTime-fallDuration)/105))*20;
     drawAt(ctx,hero,200,345-jump,game.hero==='D'?62:92);
     if(game.hero==='C'){
@@ -2769,7 +2821,7 @@ function drawBattle(now,state){
   }
   ctx.restore();
   if(!game.hidden && key==='pickup' && game.hero!=='C')block(game.pickedLetter,p.x+19,p.y-8,14,0);
-  if(!game.hidden&&!game.down&&!game.volley&&key!=='pickup'){
+  if(victoryTime<0&&!game.hidden&&!game.down&&!game.volley&&key!=='pickup'){
     const letters=(game.ammo.join('')+word().slice(0,game.letterIndex)).slice(-4);
     [...letters].forEach((letter,i)=>block(letter,p.x-13+i*13,p.y-(key==='crouch'?20:32),15,0));
   }
@@ -2894,7 +2946,9 @@ function render(now){
   const victoryTime=game.mode==='victory'?now-game.victoryAt:-1;
   const walking=hasNextBoss()&&victoryTime>=walkStart;
   ui.battle.classList.toggle('walking',walking);
-  ui.clearBanner.hidden=victoryTime<260||victoryTime>=cheerEnd;
+  const endAt=victoryDuration();
+  ui.battle.classList.toggle('ultra-cleared',game.level==='B2'&&game.boss===10&&victoryTime>=0);
+  ui.clearBanner.hidden=victoryTime<260||victoryTime>=endAt;
   renderHeartSupport(now);
   let fade=0;
   if(walking){
@@ -2903,7 +2957,7 @@ function render(now){
   }else{
     drawBattle(now,state);
     if(victoryTime>=0)drawClearPetals(victoryTime);
-    if(victoryTime>=cheerEnd)fade=(victoryTime-cheerEnd)/fadeDuration;
+    if(victoryTime>=endAt)fade=(victoryTime-endAt)/fadeDuration;
     if(game.mode==='preview')fade=Math.max(0,1-(now-game.nextAt)/fadeDuration);
   }
   ui.fade.style.opacity=Math.min(1,fade);
