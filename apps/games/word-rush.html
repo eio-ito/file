@@ -246,6 +246,12 @@ html.battle-active,html.battle-active body{
 .ultra-congratulations strong{display:block;font-size:clamp(17px,4.8vw,26px);line-height:1.3;letter-spacing:.015em;overflow-wrap:anywhere}
 .ultra-congratulations .congratulations-stars{display:block;margin-bottom:6px;color:#ae7a2b;font-size:23px}
 .ultra-congratulations p{margin:10px 0 3px;font-size:19px;font-weight:850}.ultra-congratulations small{color:#69583b;font-size:12px}
+.clear-sharing{margin:0 0 18px;padding:14px;border:1px solid var(--border);border-radius:12px;background:#f6efdf}
+.clear-sharing h2{margin:0 0 10px!important;color:var(--green)!important;font-size:16px!important}
+.clear-share-actions{display:flex;flex-wrap:wrap;gap:8px}.clear-share-actions .secondary{flex:1 1 130px;display:block;text-align:center;text-decoration:none;color:var(--green);font-size:13px;padding:10px 12px}
+.clear-sharing details{margin-top:10px;font-size:12px;color:var(--muted)}.clear-sharing summary{cursor:pointer;padding:5px 0}
+.clear-sharing img{display:block;width:100%;height:auto;border-radius:8px;margin-top:8px}
+.clear-sharing #shareStatus{margin:8px 0 0;font-size:12px;line-height:1.6}.clear-sharing #shareStatus:empty{display:none}
 </style>
 </head>
 <body>
@@ -334,6 +340,16 @@ html.battle-active,html.battle-active body{
     <small>Ultra Hard 全10ステージクリア</small>
   </div>
   <div id="modeClear" class="mode-clear" hidden><strong lang="en">ALL CLEAR</strong><span id="clearTimeLabel"></span><output id="totalClearTime" aria-labelledby="clearTimeLabel"></output></div>
+  <section id="clearSharing" class="clear-sharing" aria-labelledby="clearSharingHeading" hidden>
+    <h2 id="clearSharingHeading">クリア記録をシェア</h2>
+    <div class="clear-share-actions">
+      <a id="shareX" class="secondary" target="_blank" rel="noopener noreferrer">Xで共有</a>
+      <button id="shareNative" class="secondary" type="button" hidden>端末の共有</button>
+      <button id="shareImageSave" class="secondary" type="button">スコア画像を保存</button>
+    </div>
+    <details id="sharePreviewDetails"><summary>共有画像を見る</summary><img id="sharePreview" alt="難易度・クリアタイム・キャラクター入りの共有画像" width="1200" height="630"></details>
+    <p id="shareStatus" role="status" aria-live="polite"></p>
+  </section>
   <p id="rankCapacityNotice" role="status" hidden></p>
   <button id="rankPromptOpen" type="button" class="primary" hidden>ランキング登録</button>
   <dialog id="rankDialog" class="rank-dialog" aria-labelledby="rankDialogTitle">
@@ -1848,6 +1864,7 @@ function showReview(now,withWalk){
   ui.reviewBoss.setAttribute('aria-label','倒れた'+bosses[game.boss].name);
   ui.next.textContent=withWalk?'NEXT STAGE':'タイトルへ';
   ui.modeClear.hidden=withWalk;
+  prepareClearSharing(withWalk);
   byId('ultraCongratulations').hidden=withWalk||game.level!=='B2'||game.boss!==10;
   ui.clearTimeLabel.textContent=modes[game.level].name+' · 合計タイム';
   ui.totalClearTime.value=timeLabel(game.priorTime+game.finishedAt-game.start);
@@ -3145,6 +3162,90 @@ const menuArtReady=Promise.all(Object.entries(artSources).map(([name,src])=>new 
   console.error('ゲームの起動に失敗しました',error);
   ui.start.textContent='起動できませんでした。ページを再読み込みしてください';
 });
+const clearShareUrl='https://eio-ito.github.io/file/apps/games/word-rush.html';
+let clearShare=null;
+function clearShareText(score){
+  return 'WORD RUSH '+modes[score.mode].name+'をクリア！\nタイム：'+timeLabel(score.timeMs)+'／キャラ：'+heroNames[score.hero]+'\n#WORDRUSH #英語学習';
+}
+function createClearShareCard(score){
+  const canvas=document.createElement('canvas');canvas.width=1200;canvas.height=630;
+  const paint=canvas.getContext('2d');
+  paint.fillStyle='#fff9ed';paint.fillRect(0,0,1200,630);
+  paint.fillStyle='#255b4d';paint.fillRect(0,0,12,630);
+  paint.textAlign='left';paint.textBaseline='alphabetic';
+  paint.font='950 65px system-ui';paint.fillText('WORD RUSH',56,108);
+  paint.fillStyle='#a6402d';paint.font='800 23px system-ui';paint.fillText('英語でボスバトル',60,150);
+  paint.fillStyle='#255b4d';paint.font='850 38px system-ui';paint.fillText(modes[score.mode].name+' · ALL CLEAR',56,235);
+  paint.font='900 88px system-ui';paint.fillText(timeLabel(score.timeMs),52,340);
+  paint.fillStyle='#645c51';paint.font='700 24px system-ui';paint.fillText('キャラクター：'+heroNames[score.hero],60,395);
+  paint.font='600 22px system-ui';paint.fillText('文字を集めて、怪獣に挑め。',60,473);
+  paint.font='600 18px system-ui';paint.fillText('eio-ito.github.io/file/apps/games/word-rush.html',60,575);
+  paint.save();paint.beginPath();paint.roundRect(750,42,408,500,24);paint.clip();
+  paint.drawImage(stageField(score.boss),750,42,408,500);
+  paint.fillStyle='#132b2433';paint.fillRect(750,42,408,500);
+  const rescued=score.mode==='B2'&&score.boss===10;
+  const friends=Object.keys(heroNames).filter(id=>id!==score.hero);
+  const party=rescued?[friends[0],score.hero,friends[1]]:[score.hero];
+  party.forEach((id,index)=>{
+    const x=rescued?[824,954,1084][index]:954;
+    const main=id===score.hero;
+    const height=id==='D'?(main?118:90):(main?190:145);
+    paint.fillStyle='#201b2644';paint.beginPath();paint.ellipse(x,494,height*.22,7,0,0,Math.PI*2);paint.fill();
+    drawAt(paint,sprites[id].win,x,494,height);
+  });
+  if(rescued){paint.fillStyle='#fff7de';paint.font='800 26px system-ui';paint.textAlign='center';paint.fillText('仲間を救い出した！',954,97);}
+  paint.restore();
+  paint.textAlign='right';paint.fillStyle='#645c51';paint.font='600 16px system-ui';paint.fillText('© 2026 ito eio',1158,592);
+  return canvas;
+}
+function prepareClearSharing(withWalk){
+  const panel=byId('clearSharing');panel.hidden=withWalk;
+  clearShare=null;
+  if(withWalk)return;
+  const score={mode:game.level,hero:game.hero,boss:game.boss,timeMs:Math.round(game.priorTime+game.finishedAt-game.start)};
+  const share={score,text:clearShareText(score),file:null};clearShare=share;
+  byId('shareX').href='https://twitter.com/intent/tweet?'+new URLSearchParams({text:share.text,url:clearShareUrl});
+  const native=byId('shareNative');native.hidden=typeof navigator.share!=='function';native.disabled=true;
+  byId('shareImageSave').disabled=true;
+  byId('shareStatus').textContent='共有画像を準備中…';
+  byId('sharePreviewDetails').open=false;
+  byId('sharePreview').removeAttribute('src');
+  try{
+    const canvas=createClearShareCard(score);
+    byId('sharePreview').src=canvas.toDataURL('image/png');
+    canvas.toBlob(blob=>{
+      if(clearShare!==share)return;
+      if(!blob){byId('shareStatus').textContent='共有画像を作成できませんでした。Xへのテキスト共有は利用できます。';native.disabled=false;return;}
+      share.blob=blob;
+      if(typeof File==='function')share.file=new File([blob],'word-rush-'+score.mode.toLowerCase()+'-clear.png',{type:'image/png'});
+      native.disabled=false;byId('shareImageSave').disabled=false;
+      byId('shareStatus').textContent='';
+    },'image/png');
+  }catch(error){
+    native.disabled=false;byId('shareStatus').textContent='共有画像を作成できませんでした。テキストで共有できます。';
+    console.debug('Score image unavailable',error);
+  }
+}
+byId('shareNative').addEventListener('click',async()=>{
+  const share=clearShare;if(!share)return;
+  const payload={title:'WORD RUSH クリア記録',text:share.text,url:clearShareUrl};
+  try{
+    if(share.file&&typeof navigator.canShare==='function'&&navigator.canShare({files:[share.file]}))payload.files=[share.file];
+    await navigator.share(payload);
+    if(clearShare===share)byId('shareStatus').textContent='共有しました。';
+  }catch(error){
+    if(error.name!=='AbortError'&&clearShare===share)byId('shareStatus').textContent='共有できませんでした。Xでの共有、または画像の保存をお試しください。';
+  }
+});
+byId('shareImageSave').addEventListener('click',()=>{
+  const share=clearShare;if(!share?.blob)return;
+  const url=URL.createObjectURL(share.blob),link=document.createElement('a');
+  link.href=url;link.download=share.file?.name||'word-rush-clear.png';
+  document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+  byId('shareStatus').textContent='画像を保存しました。端末によってはダウンロード一覧から確認できます。';
+});
+
 const firebaseConfig={
   apiKey:'AIzaSyCKwltENCmztWyHmILsXoeJRPckbFuHFd0',
   authDomain:'itoeioapps.firebaseapp.com',
