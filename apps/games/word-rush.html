@@ -170,7 +170,7 @@ html.battle-active,html.battle-active body{
 }
 .heart-helper img{position:absolute;inset:0 auto auto 0;display:block;width:100%;height:calc(100% - 20px);object-fit:contain;object-position:center bottom;pointer-events:none}
 .heart-helper[data-hero="D"] img{width:64%;height:54%;inset:auto auto 20px 18%}.heart-helper span{position:absolute;bottom:0;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 6px;border-radius:6px;background:#fff4df;color:#8b203c;font-size:11px;font-weight:850;pointer-events:none}
-.heart-helper.is-spirit img{opacity:.78;filter:drop-shadow(0 0 5px #fff1bd)}
+.heart-delivery{display:none}.heart-helper.is-spirit img{display:none}.heart-helper.is-spirit .heart-delivery{position:absolute;inset:auto 0 20px;display:block;font-style:normal;font-size:58px;line-height:1;color:#f45b72;text-shadow:0 2px 0 #762c43,0 0 12px #fff1bd;pointer-events:none}
 #battle .heart-helper:disabled{opacity:.8}
 #battle .feedback{z-index:2;pointer-events:none}
 
@@ -310,7 +310,7 @@ html.battle-active,html.battle-active body{
 <div class="stage">
 <canvas id="arena" width="400" height="470" aria-hidden="true"></canvas>
 <div id="hearts" class="hearts"></div><div id="phase" class="phase"></div>
-<button id="heartHelper" class="heart-helper" type="button" hidden><img alt=""><span></span></button>
+<button id="heartHelper" class="heart-helper" type="button" hidden><img alt=""><i class="heart-delivery" aria-hidden="true">♥</i><span></span></button>
 <div id="feedback" class="feedback" role="status" hidden></div>
 <div id="tiles" class="tiles" aria-label="文字ブロックと入れ替え"><button id="swap" class="secondary swap">入れ替え</button></div>
 <div id="clearBanner" class="clear-banner" hidden><strong lang="en"></strong><span></span></div>
@@ -1662,14 +1662,14 @@ function updateHeartSupport(now){
   if(!support.remaining||now<support.at||game.phase==='attack'||game.down)return;
   const distant=heartSpots.filter(({x,y})=>Math.hypot(game.position.x-x,game.position.y-y)>70);
   const spot=chooseRandom(distant.length?distant:heartSpots);
-  support.active={...spot,id:support.companions.shift(),until:now+heartWindow};
+  support.active={...spot,id:support.companions.shift(),departedAt:now,until:now+heartWindow+(game.boss===10?750:0)};
   support.remaining--;
   support.at=Math.max(support.secondAt,now+8000);
 }
 function collectHeart(now){
   const support=game.heartSupport;
   const helper=support?.active;
-  if(!helper||(!helper.attackGrace&&now>=helper.until)||game.lives>=3||inputLocked(now)||game.hidden||game.movement?.kind==='heart')return;
+  if(!helper||(game.boss===10&&now<helper.departedAt+750)||(!helper.attackGrace&&now>=helper.until)||game.lives>=3||inputLocked(now)||game.hidden||game.movement?.kind==='heart')return;
   cancelPickup();
   move({x:helper.x,y:helper.y},now,'heart',arrived=>{
     if(support.active!==helper||(!helper.attackGrace&&arrived>=helper.until))return;
@@ -1691,10 +1691,17 @@ function renderHeartSupport(now){
     button.setAttribute('aria-label',heroNames[helper.id]+'からハートを受け取る');
   }
   if(button.lastElementChild.textContent!==label)button.lastElementChild.textContent=label;
-  button.style.left=helper.x/arenaWidth*100+'%';
-  button.style.top=helper.y/arenaHeight*100+'%';
+  const progress=game.boss===10?Math.min(1,(now-helper.departedAt)/750):1;
+  const flying=progress<1;
+  const captiveIndex=Object.keys(heroNames).filter(id=>id!==game.hero).indexOf(helper.id);
+  const fromX=310+captiveIndex*45;
+  const x=fromX+(helper.x-fromX)*progress;
+  const y=210+(helper.y-210)*progress-Math.sin(progress*Math.PI)*55;
+  button.style.left=(flying?x:helper.x)/arenaWidth*100+'%';
+  button.style.top=(flying?y:helper.y)/arenaHeight*100+'%';
+  button.lastElementChild.hidden=flying;
   button.classList.toggle('is-spirit',game.boss===10);
-  button.disabled=game.lives>=3||inputLocked(now)||game.hidden||game.movement?.kind==='heart';
+  button.disabled=flying||game.lives>=3||inputLocked(now)||game.hidden||game.movement?.kind==='heart';
 }
 function pickupReserved(index){
   return game.movement?.tileIndex===index || game.pickupQueue.includes(index);
